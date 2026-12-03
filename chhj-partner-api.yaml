@@ -10,15 +10,15 @@ info:
 
     Before submitting a lead, use the **Service Check** endpoint (`POST /api/v1/servicecheck`) to verify that CHHJ
     services are available in the lead's area. Supply the lead's postal/ZIP code and the desired `job_category_id`
-    (e.g., `1` for Junk Removal, `5` for Moving). A successful response returns the franchise location ID (`id`)
-    serving that area — a non-null value means the area is serviceable. If the area is not covered, do not submit
-    the lead.
+    (e.g., `1` for Junk Removal, `5` for Moving). A `200` response lists the franchise locations serving that area in
+    `locations`; the first entry (`locations[0].id`) is the franchise location ID. If the area is not covered, the
+    endpoint answers `404` — do not submit the lead.
 
 
     ## Create Partner Lead
 
 
-    Once serviceability is confirmed, use the **Create Partner Lead** endpoint (`POST /rest/v1/partners/lead`) to
+    Once serviceability is confirmed, use the **Create Partner Lead** endpoint (`POST /api/v1/partners/lead`) to
     submit the lead. This creates a new lead account and schedules an outbound call during normal business hours.
     Partners who prefer not to trigger a call (e.g., when transferring a live call) can coordinate with the CHHJ
     team to set a no-call flag or plan alternate routing.
@@ -50,7 +50,8 @@ paths:
       summary: Service Check
       description: >
         Verifies whether CHHJ services are available for a given postal code and job category.
-        Call this endpoint before submitting a lead to confirm the area is serviceable.
+        Call this endpoint before submitting a lead to confirm the area is serviceable. A `200` means it is;
+        a `404` means it is not.
       x-codeSamples:
         - lang: curl
           label: cURL
@@ -75,20 +76,37 @@ paths:
               $ref: '#/components/schemas/ServiceCheckRequest'
       responses:
         '200':
-          description: Service availability result
+          description: Area is serviceable
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  id:
-                    type: integer
-                    description: >
-                      The franchise location ID serving the provided postal code.
-                      A non-null value indicates the area is serviceable.
-                    example: 12345
+                $ref: '#/components/schemas/ServiceCheckResponse'
               example:
-                id: 12345
+                locations:
+                  - id: 12345
+                    name: CHHJ Anchorage
+                    call_forward_enabled: false
+                    call_forward_phone_number: ""
+                    zone:
+                      id: 12
+                      name: North
+                    time_zone:
+                      id: "5"
+                      name: Alaska
+                      short_name: AKST
+                      offset: "-9"
+                    distance:
+                      miles: 25.03
+                      kilometers: 40.28
+                meta:
+                  series: "SYIZDJ-79CE-TTJL0Q"
+                  instance: "PRODUCTION-10.10.102.92"
+                  run_time: 41
+                  status:
+                    id: 200
+                    code: 200
+                    name: "OK"
+                    description: "This request has succeeded."
         '400':
           description: Bad Request — Invalid or missing input
           content:
@@ -137,8 +155,41 @@ paths:
                   errors:
                     - type: "E_USER_ERROR"
                       message: "Invalid token supplied"
+        '404':
+          description: Not Found — The area is not serviceable. Do not submit the lead.
+          content:
+            application/json:
+              examples:
+                postal_not_serviced:
+                  summary: Postal code is not serviced
+                  value:
+                    meta:
+                      series: "SYIZF5-7AS0-R1OH6A"
+                      instance: "PRODUCTION-10.10.102.92"
+                      status:
+                        id: 404
+                        code: 404
+                        name: "Not Found"
+                        description: "The requested data or endpoint could not be found."
+                      errors:
+                        - type: "E_USER_ERROR"
+                          message: "The postal code \"99999\" is not serviced."
+                no_locations_for_category:
+                  summary: Postal code exists but no location offers the job category
+                  value:
+                    meta:
+                      series: "SYIZF5-7AS0-R1OH6A"
+                      instance: "PRODUCTION-10.10.102.92"
+                      status:
+                        id: 404
+                        code: 404
+                        name: "Not Found"
+                        description: "The requested data or endpoint could not be found."
+                      errors:
+                        - type: "E_USER_ERROR"
+                          message: "No locations exist for the postal code \"20147\""
 
-  /rest/v1/partners/lead:
+  /api/v1/partners/lead:
     post:
       tags:
         - APIs
@@ -149,7 +200,7 @@ paths:
         - lang: curl
           label: cURL
           source: |
-            curl -X POST https://training.api.chhj.com/rest/v1/partners/lead \
+            curl -X POST https://training.api.chhj.com/api/v1/partners/lead \
               -H "Authorization: Bearer YOUR_TOKEN" \
               -H "Content-Type: application/json" \
               -d '{
@@ -277,6 +328,75 @@ paths:
 
 components:
   schemas:
+    ServiceCheckResponse:
+      type: object
+      properties:
+        locations:
+          type: array
+          description: Franchise locations serving the postal code and job category.
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+                description: Franchise location ID.
+                example: 12345
+              name:
+                type: string
+                example: CHHJ Anchorage
+              call_forward_enabled:
+                type: boolean
+              call_forward_phone_number:
+                type: string
+              zone:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+              time_zone:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  name:
+                    type: string
+                  short_name:
+                    type: string
+                  offset:
+                    type: string
+              distance:
+                type: object
+                properties:
+                  miles:
+                    type: number
+                  kilometers:
+                    type: number
+        meta:
+          type: object
+          properties:
+            series:
+              type: string
+              description: >
+                A unique identifier for the API request.
+                This can be shared with the CHHJ support team to assist with debugging or tracking specific requests.
+            instance:
+              type: string
+            run_time:
+              type: number
+            status:
+              type: object
+              properties:
+                id:
+                  type: integer
+                code:
+                  type: integer
+                name:
+                  type: string
+                description:
+                  type: string
+
     ServiceCheckRequest:
       type: object
       required:
@@ -418,6 +538,11 @@ components:
           type: string
           description: Additional info for agents (e.g., special requests, service details)
           example: Lead requested same-day service and has large appliances.
+        requested_promo_code:
+          type: string
+          description: >
+            Optional promo code the lead asked for. Carried onto the lead as free text; it is not validated.
+          example: SPRING25
   securitySchemes:
     bearerAuth:
       type: http
